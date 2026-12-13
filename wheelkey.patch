@@ -1,0 +1,65 @@
+diff --git a/web/src/features/voice/wheelkey.ts b/web/src/features/voice/wheelkey.ts
+new file mode 100644
+index 00000000..e88fad53
+--- /dev/null
++++ b/web/src/features/voice/wheelkey.ts
+@@ -0,0 +1,47 @@
++// Steering-wheel "phone" button of an Android car head unit: arrives in the WebView as a navigation key (focus moves onto the
++// play icon). On Android, outside a text field, those keys (and media / call keys) press the last answer's Play/Stop.
++// Single press = Play/Stop of the last answer (after a 400 ms window); double press = start voice reply on the composer mic; press while recording = stop and send.
++
++const KEYS = new Set(['Tab', 'MediaPlayPause', 'MediaPlay', 'MediaPause', 'HeadsetHook', 'Call', 'Enter', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Unidentified'])
++
++let pending = 0
++const WINDOW_MS = 400
++
++if (typeof window !== 'undefined' && /Android/i.test(navigator.userAgent)) {
++  window.addEventListener(
++    'keydown',
++    (e) => {
++      const el = e.target as HTMLElement | null
++      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
++      if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return
++      // Enter on a focused button keeps its own action
++      if (e.key === 'Enter' && el && el.tagName === 'BUTTON') return
++      if (!KEYS.has(e.key) && e.keyCode !== 5 && e.keyCode !== 79 && e.keyCode !== 85) return
++      const mic = document.querySelector<HTMLButtonElement>('[data-voice-button]')
++      const recording = mic?.getAttribute('aria-pressed') === 'true'
++      e.preventDefault()
++      e.stopPropagation()
++      // Mic press (Enter on the mic button = its own start / stop-and-send handler)
++      const micKey = () => mic?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
++      if (recording) {
++        // while recording, one press stops and sends (no delay, safest while driving)
++        if (pending) { clearTimeout(pending); pending = 0 }
++        micKey()
++      } else if (pending) {
++        // second press within the window: answer by voice
++        clearTimeout(pending)
++        pending = 0
++        micKey()
++      } else {
++        // first press: play, unless a second press comes within the window
++        pending = window.setTimeout(() => {
++          pending = 0
++          const btns = document.querySelectorAll<HTMLButtonElement>('[data-testid="answer-listen"]')
++          btns[btns.length - 1]?.click()
++        }, WINDOW_MS)
++      }
++      try { localStorage.setItem('wheelkey_last', `${e.key}|${e.code}|${e.keyCode}|${Date.now()}`) } catch { /* ignore */ }
++    },
++    true,
++  )
++}
+diff --git a/web/src/main.tsx b/web/src/main.tsx
+index 6d575adb..62f2f044 100644
+--- a/web/src/main.tsx
++++ b/web/src/main.tsx
+@@ -7,6 +7,7 @@ import { initPWA } from '@/pwa'
+ import { bootPrefetch } from '@/lib/boot'
+ import { reloadForUpdate } from '@/lib/updateReload'
+ import { App, queryClient } from './App'
++import '@/features/voice/wheelkey'
+ 
+ // A browser that never picked a look takes the server's as soon as the early auth check (index.html) answers,
+ // before the store's defaults are painted over the look index.html already applied.
